@@ -7,14 +7,15 @@
 
 ## Architecture
 
-flowchart LR
+```mermaid
+ flowchart LR
     A[Client / Traffic Camera] -->|POST /upload| B[Upload API<br/>FastAPI]
     B -->|1. Stocke image| C[MinIO<br/>Object Storage]
     B -->|2. Publie message| D[RabbitMQ<br/>task_queue]
     D -->|3. Consomme| E[Worker<br/>YOLOv8n Inference]
     E -->|4. Lit image| C
-    E -->|5. Stocke résultat| C
-
+    E -->|5. Stocke résultat| C 
+```
 ## Prerequisites
 *   Docker
 *   kind (Kubernetes in Docker)
