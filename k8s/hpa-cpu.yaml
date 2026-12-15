@@ -10,7 +10,7 @@ spec:
     kind: Deployment
     name: worker
   minReplicas: 2
-  maxReplicas: 8
+  maxReplicas: 6
   metrics:
     - type: Resource
       resource:
