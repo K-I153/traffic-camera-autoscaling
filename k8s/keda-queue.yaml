@@ -23,6 +23,11 @@ spec:
   maxReplicaCount: 6
   pollingInterval: 5
   cooldownPeriod: 60
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 60
   triggers:
     - type: rabbitmq
       metadata:
