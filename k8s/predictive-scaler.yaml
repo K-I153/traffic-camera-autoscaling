@@ -56,9 +56,11 @@ spec:
             - name: FORECAST
               value: "holt"          # holt | seasonal
             - name: SERVICE_TIME_S
-              value: "0.5"           # measured seconds per image on one worker
+              value: "0.45"          # measured: 0.43-0.48 s per image on one worker
             - name: HORIZON_S
               value: "30"
+            - name: MAX_REPLICAS
+              value: "6"
             - name: PERIOD_S
               value: "80"            # wave period of the load generator (seasonal mode)
           resources:

@@ -20,7 +20,7 @@ spec:
   scaleTargetRef:
     name: worker
   minReplicaCount: 2
-  maxReplicaCount: 8
+  maxReplicaCount: 6
   pollingInterval: 5
   cooldownPeriod: 60
   triggers:
