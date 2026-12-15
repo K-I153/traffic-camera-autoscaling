@@ -9,3 +9,8 @@ __pycache__/
 
 # Kubernetes & Docker temp
 *.tgz
+__pycache__/
+*.pyc
+.venv/
+.env
+kubeconfig*

@@ -1,0 +1,59 @@
+# The Deployment is created with replicas: 2. Which component controls the replica count
+# (nobody = fixed baseline, HPA, KEDA or the predictive scaler) is chosen by scripts/switch-strategy.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: inference
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      terminationGracePeriodSeconds: 30   # time to finish the current image on scale-down
+      containers:
+        - name: worker
+          image: traffic-worker:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: minio-secret
+            - secretRef:
+                name: rabbitmq-secret
+          env:
+            - name: MINIO_ENDPOINT
+              value: minio.inference.svc.cluster.local:9000
+            - name: RABBITMQ_HOST
+              value: rabbitmq.inference.svc.cluster.local
+            - name: INFERENCE_MODE
+              value: "yolo"          # "simulate" = CPU busy loop of SIM_SERVICE_MS (no model)
+            - name: SIM_SERVICE_MS
+              value: "400"
+            - name: LATENCY_TARGET_S
+              value: "5"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"      # HPA computes utilisation against this value
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"

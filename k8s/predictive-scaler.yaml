@@ -1,0 +1,70 @@
+# Strategy 3: our predictive autoscaler (app/scaler). It patches the `worker` Deployment.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: predictive-scaler
+  namespace: inference
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: predictive-scaler
+  namespace: inference
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: predictive-scaler
+  namespace: inference
+subjects:
+  - kind: ServiceAccount
+    name: predictive-scaler
+    namespace: inference
+roleRef:
+  kind: Role
+  name: predictive-scaler
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: predictive-scaler
+  namespace: inference
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: predictive-scaler
+  template:
+    metadata:
+      labels:
+        app: predictive-scaler
+    spec:
+      serviceAccountName: predictive-scaler
+      containers:
+        - name: scaler
+          image: traffic-scaler:local
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: rabbitmq-secret
+          env:
+            - name: FORECAST
+              value: "holt"          # holt | seasonal
+            - name: SERVICE_TIME_S
+              value: "0.5"           # measured seconds per image on one worker
+            - name: HORIZON_S
+              value: "30"
+            - name: PERIOD_S
+              value: "80"            # wave period of the load generator (seasonal mode)
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
