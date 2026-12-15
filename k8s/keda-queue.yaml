@@ -1,0 +1,34 @@
+# Strategy 2: scale on the RabbitMQ queue length with KEDA (install KEDA first, see README).
+# The connection string lives in the Secret `rabbitmq-keda` (scripts/create-secrets.sh).
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: rabbitmq-auth
+  namespace: inference
+spec:
+  secretTargetRef:
+    - parameter: host
+      name: rabbitmq-keda
+      key: host
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker-keda-queue
+  namespace: inference
+spec:
+  scaleTargetRef:
+    name: worker
+  minReplicaCount: 2
+  maxReplicaCount: 8
+  pollingInterval: 5
+  cooldownPeriod: 60
+  triggers:
+    - type: rabbitmq
+      metadata:
+        protocol: amqp
+        queueName: image_tasks
+        mode: QueueLength
+        value: "5"          # one worker per 5 waiting images
+      authenticationRef:
+        name: rabbitmq-auth

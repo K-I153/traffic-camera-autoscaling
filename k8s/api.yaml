@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: inference
+spec:
+  replicas: 2   # 2+ so that deleting one pod during the defence does not stop the service
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: api
+          image: traffic-api:local
+          imagePullPolicy: IfNotPresent   # image is loaded into kind (scripts/build-and-load.sh)
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: minio-secret
+            - secretRef:
+                name: rabbitmq-secret
+          env:
+            - name: MINIO_ENDPOINT
+              value: minio.inference.svc.cluster.local:9000
+            - name: RABBITMQ_HOST
+              value: rabbitmq.inference.svc.cluster.local
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: inference
+spec:
+  selector:
+    app: api
+  ports:
+    - port: 8000
+      targetPort: 8000
