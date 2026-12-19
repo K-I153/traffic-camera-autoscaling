@@ -7,12 +7,32 @@ on:
     branches: [ "main" ]
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - name: Build dummy Docker image
-      run: |
-        echo "FROM alpine:latest" > Dockerfile.dummy
-        echo 'CMD ["echo", "Hello World"]' >> Dockerfile.dummy
-        docker build -f Dockerfile.dummy -t dummy-image:test .
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: pip install pytest httpx fastapi python-multipart pika minio pillow requests numpy
+      - name: Unit tests (scaler logic, API, worker, load generator)
+        run: python -m pytest -q tests
+      - name: Check that the Kubernetes manifests are valid YAML
+        run: |
+          pip install pyyaml
+          python -c "import glob,yaml; [list(yaml.safe_load_all(open(f))) for f in glob.glob('k8s/*.yaml')]; print('yaml ok')"
+      - name: Check shell scripts syntax
+        run: for f in scripts/*.sh experiments/*.sh; do bash -n "$f"; done
+
+  build-images:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -t traffic-api:ci app/api
+      - name: Build predictive scaler image
+        run: docker build -t traffic-scaler:ci app/scaler
+      - name: Build worker image (light, without YOLO weights)
+        run: docker build --build-arg INSTALL_YOLO=0 -t traffic-worker:ci app/worker

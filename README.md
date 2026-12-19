@@ -1,5 +1,7 @@
 # P09 — Reactive, Queue-Driven and Predictive Autoscaling for AI Inference
 
+[![CI](https://github.com/K-I153/traffic-camera-autoscaling/actions/workflows/ci.yml/badge.svg)](https://github.com/K-I153/traffic-camera-autoscaling/actions/workflows/ci.yml)
+
 Master ISDIN · Cloud-Native Architectures · Ibn Zohr University — Group G05
 
 | Member | Role |
@@ -30,7 +32,7 @@ flowchart LR
 
 ## Prerequisites
 
-Docker, [kind](https://kind.sigs.k8s.io/), kubectl, helm, Python 3.10+, `openssl`. About 8 GB RAM for Docker (WSL: `.wslconfig`).
+Docker, [kind](https://kind.sigs.k8s.io/), kubectl, helm, Python 3.10+, `openssl`. About 4 GB RAM for Docker is enough in lite mode (`scripts/up.sh lite`); the YOLO image needs more (WSL: `.wslconfig`).
 
 ## Deploy from a fresh clone
 
@@ -59,10 +61,12 @@ Console login: user `minio`, password from `kubectl -n inference get secret mini
 python3 -m venv .venv && source .venv/bin/activate && pip install -r experiments/requirements.txt
 for s in fixed cpu keda predictive; do for r in 1 2 3; do experiments/run_experiment.sh $s $r; done; done
 python experiments/analyze.py aggregate --root experiments/results      # table + graphs
+# Experiments use the lite workers (`scripts/up.sh lite`, INFERENCE_MODE=simulate: 400 ms CPU loop instead of YOLO).
+# Never repeat a run under the same number (image ids contain it, so the old results would be reused): use a new number.
 # exactly-once test (kill 2 workers 100 s into the run, during the first wave):
 CHAOS_AT=100 CHAOS_KILL=2 experiments/run_experiment.sh keda 9
 ```
-Every run replays the **same** traffic (fixed seed, `experiments/load_generator.py`: 3 waves of 20 s at 8 images/s, 60 s quiet
+Every run replays the **same** traffic (fixed seed, `experiments/load_generator.py`: 3 waves of 20 s at 6 images/s, 60 s quiet
 phases at 0.3 images/s). Latency target: 5 s from upload to stored result. Raw data per run is in `experiments/results/<strategy>/run<k>/`
 (`sent.csv`, `metrics.csv`, `per_image.csv`, `summary.json`).
 
