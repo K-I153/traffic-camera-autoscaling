@@ -4,9 +4,9 @@ Master ISDIN · Cloud-Native Architectures · Ibn Zohr University — Group G05
 
 | Member | Role |
 |---|---|
-| Kawthar Ikrichi | Infrastructure & CI/CD (Person A) |
-| Tounarouz Akdim | Application & Data (Person B) |
-| Hasna Boumegrd | Experimentation & Report (Person C) |
+| Kawthar Ikrichi | Infrastructure & CI/CD  |
+| Tounarouz Akdim | Application & Data  |
+| Hasna Boumegrd | Experimentation & Report |
 
 ## Architecture
 
@@ -79,7 +79,7 @@ tests/                            unit tests (run in CI)   .github/workflows/ci.
 report/                           LaTeX source and PDF
 ```
 
-## External code and AI tools
+## External code 
 
 FastAPI, pika, MinIO SDK, Ultralytics YOLOv8 (AGPL-3.0, pre-trained `yolov8n.pt`), KEDA, metrics-server, RabbitMQ.
-AI tools: Claude (Anthropic) was used to help draft code and documentation; the group reviewed and can explain all of it. <!-- C: keep in sync with the report -->
+ 
