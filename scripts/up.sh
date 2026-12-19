@@ -10,10 +10,10 @@ scripts/create-secrets.sh
 scripts/build-and-load.sh "${1:-}"
 
 kubectl apply -f k8s/minio.yaml -f k8s/rabbitmq.yaml
-kubectl -n inference rollout status deploy/minio --timeout=180s
-kubectl -n inference rollout status statefulset/rabbitmq --timeout=240s
+kubectl -n inference rollout status deploy/minio --timeout=900s
+kubectl -n inference rollout status statefulset/rabbitmq --timeout=1200s
 kubectl apply -f k8s/api.yaml -f k8s/worker.yaml
 [ "${1:-}" = "lite" ] && kubectl -n inference set env deploy/worker INFERENCE_MODE=simulate
-kubectl -n inference rollout status deploy/api --timeout=180s
-kubectl -n inference rollout status deploy/worker --timeout=300s
+kubectl -n inference rollout status deploy/api --timeout=600s
+kubectl -n inference rollout status deploy/worker --timeout=600s
 kubectl -n inference get pods
