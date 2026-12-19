@@ -19,10 +19,11 @@ export MINIO_ROOT_USER=$(kubectl -n $NS get secret minio-secret -o jsonpath='{.d
 export MINIO_ROOT_PASSWORD=$(kubectl -n $NS get secret minio-secret -o jsonpath='{.data.MINIO_ROOT_PASSWORD}' | base64 -d)
 export MINIO_ENDPOINT=localhost:9000
 
-kubectl -n $NS port-forward svc/api 8000:8000 >/dev/null 2>&1 & PF_API=$!
-kubectl -n $NS port-forward svc/minio 9000:9000 >/dev/null 2>&1 & PF_MINIO=$!
+# kubectl port-forward drops under load ("broken pipe"), so each one runs in a restart loop
+( while true; do kubectl -n $NS port-forward svc/api 8000:8000 >/dev/null 2>&1; sleep 1; done ) & PF_API=$!
+( while true; do kubectl -n $NS port-forward svc/minio 9000:9000 >/dev/null 2>&1; sleep 1; done ) & PF_MINIO=$!
 python3 experiments/collect_metrics.py --out "$OUT/metrics.csv" & COLLECTOR=$!
-trap 'kill $PF_API $PF_MINIO $COLLECTOR 2>/dev/null || true' EXIT
+trap 'kill $PF_API $PF_MINIO $COLLECTOR 2>/dev/null || true; pkill -f "port-forward svc/(api|minio)" 2>/dev/null || true' EXIT
 sleep 5
 
 if [ -n "${CHAOS_AT:-}" ]; then   # kill worker pods in the middle of the run
@@ -31,6 +32,11 @@ if [ -n "${CHAOS_AT:-}" ]; then   # kill worker pods in the middle of the run
 fi
 
 python3 experiments/load_generator.py --url http://localhost:8000 --tag "$STRATEGY-r$RUN" --out "$OUT/sent.csv" ${LOAD_ARGS:-}
+
+# every upload must have been accepted, otherwise the run is not comparable and must be repeated
+TOTAL=$(( $(wc -l < "$OUT/sent.csv") - 1 )); OK=$(awk -F, 'NR>1 && $5==202' "$OUT/sent.csv" | wc -l)
+echo "uploads accepted: $OK/$TOTAL" | tee "$OUT/upload_check.txt"
+[ "$OK" = "$TOTAL" ] || echo "WARNING: $((TOTAL-OK)) uploads refused - discard and repeat this run" >&2
 
 echo "waiting for the queue to drain (max 5 min)..."
 for _ in $(seq 60); do
