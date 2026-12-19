@@ -46,6 +46,8 @@ kubectl -n inference get pods     # everything 1/1 Running
 
 Passwords are **generated randomly** by `scripts/create-secrets.sh` and live only in the cluster; none is stored in this repository.
 
+On a slow connection the first deployment can take 25 to 30 minutes (the images are large). If a step times out, run it again: `up.sh` and `install-addons.sh` can be repeated. If the KEDA pods stay in `ErrImagePull`, pull the images on the host (`docker pull ghcr.io/kedacore/keda:2.21.2`, and the same for `keda-metrics-apiserver` and `keda-admission-webhooks`), import each one into the node with `docker save <image> | docker exec -i autoscaling-cluster-control-plane ctr -n k8s.io images import --digests -`, then run `scripts/install-addons.sh` again.
+
 Quick test:
 ```bash
 kubectl -n inference port-forward svc/api 8000:8000 &
