@@ -50,7 +50,7 @@ def main():
     p.add_argument("--waves", type=int, default=3)
     p.add_argument("--wave-s", type=float, default=20)
     p.add_argument("--quiet-s", type=float, default=60)
-    p.add_argument("--wave-rate", type=float, default=8.0, help="images/second during a wave")
+    p.add_argument("--wave-rate", type=float, default=6.0, help="images/second during a wave")
     p.add_argument("--base-rate", type=float, default=0.3, help="images/second between waves")
     p.add_argument("--seed", type=int, default=42)
     a = p.parse_args()
