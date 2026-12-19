@@ -1,115 +1,127 @@
-# app/api/main.py
+"""Upload API: receives an image, stores it in MinIO, publishes a task to RabbitMQ.
+
+Flow:  client --POST /upload--> API --1--> MinIO (incoming/<id>.jpg)
+                                     --2--> RabbitMQ (queue image_tasks)
+The API answers 202 only after BOTH steps succeeded (publisher confirms), so an
+accepted image is never lost.
+"""
+import io
 import json
-import logging
 import os
 import threading
+import time
 import uuid
+from contextlib import asynccontextmanager
 
-import boto3
 import pika
-from botocore.exceptions import ClientError
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from minio import Minio
 
-logger = logging.getLogger("upload-api")
-app = FastAPI(title="Traffic Camera Upload API")
+MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "minio.inference.svc.cluster.local:9000")
+MINIO_USER = os.environ["MINIO_ROOT_USER"]
+MINIO_PASSWORD = os.environ["MINIO_ROOT_PASSWORD"]
+BUCKET = os.getenv("BUCKET", "images")
 
-MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "localhost:9000")
-MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
-MINIO_BUCKET = os.getenv("MINIO_BUCKET", "traffic-images")
+RABBIT_HOST = os.getenv("RABBITMQ_HOST", "rabbitmq.inference.svc.cluster.local")
+RABBIT_USER = os.environ["RABBITMQ_DEFAULT_USER"]
+RABBIT_PASSWORD = os.environ["RABBITMQ_DEFAULT_PASS"]
+QUEUE = os.getenv("QUEUE", "image_tasks")
 
-RABBITMQ_HOST = os.getenv("RABBITMQ_HOST", "localhost")
-RABBITMQ_USER = os.getenv("RABBITMQ_USER", "guest")
-RABBITMQ_PASSWORD = os.getenv("RABBITMQ_PASSWORD", "guest")
-RABBITMQ_QUEUE = os.getenv("RABBITMQ_QUEUE", "task_queue")
-
-# One reusable S3 client (boto3 clients are thread-safe)
-s3 = boto3.client(
-    "s3",
-    endpoint_url=f"http://{MINIO_ENDPOINT}",
-    aws_access_key_id=MINIO_ACCESS_KEY,
-    aws_secret_access_key=MINIO_SECRET_KEY,
-    region_name="us-east-1",
-)
-
-_bucket_ready = False
-_mq_local = threading.local()  # pika connections are NOT thread-safe -> one per thread
+minio_client = Minio(MINIO_ENDPOINT, access_key=MINIO_USER, secret_key=MINIO_PASSWORD, secure=False)
 
 
-def ensure_bucket():
-    global _bucket_ready
-    if _bucket_ready:
-        return
-    try:
-        s3.head_bucket(Bucket=MINIO_BUCKET)
-    except ClientError as e:
-        if e.response.get("Error", {}).get("Code") in ("404", "NoSuchBucket"):
-            s3.create_bucket(Bucket=MINIO_BUCKET)
-        else:
-            raise
-    _bucket_ready = True
+class Publisher:
+    """One RabbitMQ connection shared by the request threads, protected by a lock.
+    It reconnects automatically if the broker restarts."""
 
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._conn = None
+        self._ch = None
 
-def get_channel():
-    conn = getattr(_mq_local, "conn", None)
-    ch = getattr(_mq_local, "ch", None)
-    if conn is None or conn.is_closed or ch is None or ch.is_closed:
-        conn = pika.BlockingConnection(
-            pika.ConnectionParameters(
-                host=RABBITMQ_HOST,
-                credentials=pika.PlainCredentials(RABBITMQ_USER, RABBITMQ_PASSWORD),
-                heartbeat=60,
-            )
+    def _connect(self):
+        params = pika.ConnectionParameters(
+            host=RABBIT_HOST,
+            credentials=pika.PlainCredentials(RABBIT_USER, RABBIT_PASSWORD),
+            heartbeat=30,
+            blocked_connection_timeout=30,
         )
-        ch = conn.channel()
-        ch.queue_declare(queue=RABBITMQ_QUEUE, durable=True)
-        ch.confirm_delivery()  # raises if the broker doesn't confirm
-        _mq_local.conn, _mq_local.ch = conn, ch
-    return ch
+        self._conn = pika.BlockingConnection(params)
+        self._ch = self._conn.channel()
+        self._ch.queue_declare(queue=QUEUE, durable=True)  # survives broker restart
+        self._ch.confirm_delivery()  # broker confirms the message is stored
+
+    def publish(self, payload: dict):
+        body = json.dumps(payload).encode()
+        props = pika.BasicProperties(delivery_mode=2, content_type="application/json")  # persistent
+        with self._lock:
+            for attempt in (1, 2):  # second attempt = reconnect once
+                try:
+                    if self._conn is None or self._conn.is_closed or self._ch.is_closed:
+                        self._connect()
+                    self._ch.basic_publish("", QUEUE, body, props, mandatory=True)
+                    return
+                except Exception:
+                    self._conn = None
+                    if attempt == 2:
+                        raise
+
+    def check(self):
+        with self._lock:
+            if self._conn is None or self._conn.is_closed or self._ch.is_closed:
+                self._connect()
 
 
-def publish_message(message: dict):
+publisher = Publisher()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Create the bucket if it does not exist yet (fresh clone => nothing to do by hand).
+    for _ in range(30):
+        try:
+            if not minio_client.bucket_exists(BUCKET):
+                minio_client.make_bucket(BUCKET)
+            break
+        except Exception:
+            time.sleep(2)
+    yield
+
+
+app = FastAPI(title="Traffic camera upload API", lifespan=lifespan)
+
+
+@app.get("/healthz")
+def healthz():
+    """Liveness: the process is alive."""
+    return {"status": "ok"}
+
+
+@app.get("/readyz")
+def readyz():
+    """Readiness: MinIO and RabbitMQ are reachable, so this pod can serve uploads."""
     try:
-        ch = get_channel()
-        ch.basic_publish(
-            exchange="",
-            routing_key=RABBITMQ_QUEUE,
-            body=json.dumps(message),
-            properties=pika.BasicProperties(delivery_mode=2),
-            mandatory=True,
-        )
-    except Exception:
-        _mq_local.conn = _mq_local.ch = None  # force reconnect next time
-        raise
+        minio_client.bucket_exists(BUCKET)
+        publisher.check()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"not ready: {exc}")
+    return {"status": "ready"}
 
 
-@app.get("/health")
-def health():
-    return {"status": "healthy"}
-
-
-@app.post("/upload")
-def upload_image(file: UploadFile = File(...)):
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Only image files are allowed.")
-
-    object_name = f"{uuid.uuid4()}_{file.filename}"
+@app.post("/upload", status_code=202)
+def upload(file: UploadFile = File(...), image_id: str = Form(default="")):
+    """Store the image and enqueue a task. `image_id` is optional: a client that
+    retries with the same id overwrites the same object (idempotent upload)."""
+    image_id = image_id or uuid.uuid4().hex
+    data = file.file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty file")
+    uploaded_at = time.time()
+    key = f"incoming/{image_id}.jpg"
     try:
-        ensure_bucket()
-        s3.upload_fileobj(
-            file.file, MINIO_BUCKET, object_name,
-            ExtraArgs={"ContentType": file.content_type},
-        )
-        publish_message({
-            "bucket": MINIO_BUCKET,
-            "object_name": object_name,
-            "filename": file.filename,
-            "content_type": file.content_type,
-        })
-        return {"message": "queued", "bucket": MINIO_BUCKET,
-                "object_name": object_name, "queue": RABBITMQ_QUEUE}
-    except Exception:
-        logger.exception("Upload failed")
-        raise HTTPException(status_code=500, detail="Upload failed")
-    finally:
-        file.file.close()
+        minio_client.put_object(BUCKET, key, io.BytesIO(data), len(data),
+                                content_type=file.content_type or "image/jpeg")
+        publisher.publish({"image_id": image_id, "key": key, "uploaded_at": uploaded_at})
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"storage or queue unavailable: {exc}")
+    return {"image_id": image_id, "uploaded_at": uploaded_at}
