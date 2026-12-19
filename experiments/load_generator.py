@@ -65,12 +65,16 @@ def main():
     def send(i, offset):
         image_id = f"{a.tag}-{i:04d}"
         t0 = time.time()
-        try:
-            r = session.post(f"{a.url}/upload", files={"file": ("img.jpg", payload, "image/jpeg")},
-                             data={"image_id": image_id}, timeout=30)
-            status = r.status_code
-        except Exception as exc:
-            status = f"error:{type(exc).__name__}"
+        status = "error:none"
+        for attempt in range(4):  # the local port-forward can drop for ~1 s; a refused connection is retried
+            try:
+                r = session.post(f"{a.url}/upload", files={"file": ("img.jpg", payload, "image/jpeg")},
+                                 data={"image_id": image_id}, timeout=30)
+                status = r.status_code
+                break
+            except Exception as exc:
+                status = f"error:{type(exc).__name__}"
+                time.sleep(0.5)
         with lock:
             rows.append((image_id, offset, t0, time.time() - t0, status))
 
