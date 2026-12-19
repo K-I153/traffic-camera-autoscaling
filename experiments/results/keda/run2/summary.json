@@ -1,0 +1,14 @@
+{
+  "images_sent": 362,
+  "images_accepted": 362,
+  "completed": 362,
+  "lost": 0,
+  "duplicates": 0,
+  "latency_violations": 52,
+  "violation_pct": 14.36,
+  "avg_latency_s": 2.57,
+  "p95_latency_s": 6.538,
+  "max_replicas": 5,
+  "worker_minutes": 15.83,
+  "latency_target_s": 5.0
+}
