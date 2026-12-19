@@ -20,8 +20,8 @@ export MINIO_ROOT_PASSWORD=$(kubectl -n $NS get secret minio-secret -o jsonpath=
 export MINIO_ENDPOINT=localhost:9000
 
 # kubectl port-forward drops under load ("broken pipe"), so each one runs in a restart loop
-( while true; do kubectl -n $NS port-forward svc/api 8000:8000 >/dev/null 2>&1; sleep 1; done ) & PF_API=$!
-( while true; do kubectl -n $NS port-forward svc/minio 9000:9000 >/dev/null 2>&1; sleep 1; done ) & PF_MINIO=$!
+( while true; do kubectl -n $NS port-forward svc/api 8000:8000 >/dev/null 2>&1 || true; sleep 1; done ) & PF_API=$!
+( while true; do kubectl -n $NS port-forward svc/minio 9000:9000 >/dev/null 2>&1 || true; sleep 1; done ) & PF_MINIO=$!
 python3 experiments/collect_metrics.py --out "$OUT/metrics.csv" & COLLECTOR=$!
 trap 'kill $PF_API $PF_MINIO $COLLECTOR 2>/dev/null || true; pkill -f "port-forward svc/(api|minio)" 2>/dev/null || true' EXIT
 sleep 5
