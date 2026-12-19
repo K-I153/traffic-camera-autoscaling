@@ -80,7 +80,6 @@ k8s/                              manifests (namespace, minio, rabbitmq, api, wo
 scripts/                          up.sh, create-secrets.sh, build-and-load.sh, install-addons.sh, switch-strategy.sh
 experiments/                      load generator, metrics collector, analysis, run_experiment.sh, results/
 tests/                            unit tests (run in CI)   .github/workflows/ci.yml   CI: tests + image builds
-report/                           LaTeX source and PDF
 ```
 
 ## External code 
