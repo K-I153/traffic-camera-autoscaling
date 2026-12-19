@@ -21,8 +21,7 @@ spec:
     name: worker
   minReplicaCount: 2
   maxReplicaCount: 6
-  pollingInterval: 5
-  cooldownPeriod: 60
+  # pollingInterval and cooldownPeriod are not set: they only matter when minReplicaCount is 0.
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:
